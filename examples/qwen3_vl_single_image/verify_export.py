@@ -3,7 +3,7 @@ import argparse,base64,json,mimetypes
 from pathlib import Path
 
 
-def _prompt_ids_from_conversations(row,target):
+def _prompt_ids_from_conversations(row, target):
     """Rebuild generation_prompt_ids for server-mode regenerated rows.
 
     scripts/regenerate_train_data.py emits only ``conversations``; the
@@ -11,18 +11,49 @@ def _prompt_ids_from_conversations(row,target):
     same Qwen chat template so both schemas can be verified.
     """
     from transformers import AutoTokenizer
-    tok=AutoTokenizer.from_pretrained(target)
-    user=next((m for m in row.get('conversations',[]) if m.get('role')=='user'),None)
-    if user is None:raise ValueError('no user message in data row')
-    content=user.get('content')
-    if isinstance(content,str):
-        text=content
+    # Verify the first question, preserving its system context and content order.
+    # Do not include the regenerated assistant answer or subsequent turns.
+    messages = []
+    for message in row.get('conversations', []):
+        role = message.get('role')
+        if role == 'system':
+            messages.append(dict(message))
+        elif role == 'user':
+            user = dict(message)
+            break
+        else:
+            raise ValueError('expected system or user before the first user turn')
     else:
-        text=''.join(p.get('text','') for p in (content or []) if isinstance(p,dict) and p.get('type')=='text')
-    prompt=tok.apply_chat_template(
-        [{'role':'user','content':[{'type':'text','text':text},{'type':'image'}]}],
-        tokenize=False,add_generation_prompt=True,enable_thinking=False)
-    return tok.encode(prompt,add_special_tokens=False)
+        raise ValueError('no user message in data row')
+
+    content = user.get('content')
+    if isinstance(content, str):
+        # Match the server regeneration path for top-level image references.
+        text = content.replace('<image>\n', '').replace('<image>', '')
+        parts = [{'type': 'image'}, {'type': 'text', 'text': text}]
+    elif isinstance(content, list):
+        parts = []
+        for part in content:
+            if not isinstance(part, dict):
+                raise ValueError('unsupported user content part')
+            if part.get('type') == 'text':
+                parts.append(dict(part))
+            elif part.get('type') in ('image', 'image_url'):
+                parts.append({'type': 'image'})
+            else:
+                raise ValueError('unsupported user content type')
+    else:
+        raise ValueError('unsupported user content')
+    if sum(part['type'] == 'image' for part in parts) != 1:
+        raise ValueError('expected exactly one image in the first user turn')
+    user['content'] = parts
+    messages.append(user)
+    template_kwargs = {'enable_thinking': False}
+    template_kwargs.update(row.get('chat_template_kwargs', {}))
+    tok = AutoTokenizer.from_pretrained(target)
+    prompt = tok.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=True, **template_kwargs)
+    return tok.encode(prompt, add_special_tokens=False)
 
 
 def main():
