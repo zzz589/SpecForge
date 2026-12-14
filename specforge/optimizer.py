@@ -43,6 +43,7 @@ class BF16Optimizer:
         self,
         model,
         lr,
+        min_lr=0.0,
         weight_decay=0.0,
         max_grad_norm=0.5,
         total_steps=800_000,
@@ -91,10 +92,14 @@ class BF16Optimizer:
                 f"expected one of {sorted(scheduler_types)}"
             )
         self.lr_scheduler_type = lr_scheduler
+        scheduler_kwargs = {}
+        if lr_scheduler == "cosine":
+            scheduler_kwargs["eta_min"] = min_lr
         self.scheduler = scheduler_types[lr_scheduler](
             self.optimizer,
             total_steps=total_steps,
             warmup_steps=int(warmup_ratio * total_steps),
+            **scheduler_kwargs,
         )
 
     def configure_grad_norm_reduction(

@@ -986,6 +986,8 @@ class TrainingConfig(StrictConfigModel):
     #: Joint logits loss; independent of objective checkpointing.
     fused_logits_loss: bool = True
     learning_rate: float = Field(default=1e-4, gt=0.0)
+    #: Floor of the cosine schedule; 0 keeps the historical behavior.
+    min_lr: float = Field(default=0.0, ge=0.0)
     lr_scheduler: Literal["cosine", "constant"] = "cosine"
     warmup_ratio: float = Field(default=0.015, ge=0.0, le=1.0)
     max_grad_norm: float = Field(default=0.5, gt=0.0)
