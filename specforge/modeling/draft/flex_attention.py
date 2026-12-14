@@ -91,12 +91,11 @@ def compile_friendly_create_block_mask(
     device,
     **kwargs,
 ):
-    create_block_mask_compiled = (
-        WrappedCreateBlockMask()()
-        if not is_torchdynamo_compiling()
-        else create_block_mask
-    )
-    return create_block_mask_compiled(
+    # Keep block-mask construction eager. Compiling it can hit an Inductor
+    # symbolic-shape error for some block sizes (observed with block_size=16:
+    # "The argument '(((0))//16)' is not comparable"). The mask is built once
+    # per shape, so eager construction has negligible cost.
+    return create_block_mask(
         mask_mod,
         B,
         H,
