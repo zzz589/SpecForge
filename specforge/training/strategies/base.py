@@ -596,6 +596,9 @@ class DSparkTrainStrategy(DraftTrainStrategy):
         t = batch.tensors
         device = self._device()
         max_valid_anchors = _cpu_max_valid_anchors(t["loss_mask"])
+        extra = {}
+        if "position_ids" in t:
+            extra["position_ids"] = t["position_ids"].to(device, non_blocking=True)
         loss, accuracy, model_metrics = self.dspark_model(
             input_ids=t["input_ids"].to(device, non_blocking=True),
             hidden_states=t["hidden_states"].to(device, non_blocking=True),
@@ -604,6 +607,7 @@ class DSparkTrainStrategy(DraftTrainStrategy):
                 device, non_blocking=True
             ),
             max_valid_anchors=max_valid_anchors,
+            **extra,
             collect_detailed_metrics=(
                 ctx.collect_detailed_metrics if ctx is not None else True
             ),

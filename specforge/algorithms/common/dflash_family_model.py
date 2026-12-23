@@ -2,6 +2,7 @@
 """DFlash-family training models."""
 
 import os
+from contextlib import nullcontext
 from functools import partial
 from typing import Dict, NamedTuple, Optional, Tuple
 
@@ -251,6 +252,8 @@ def compute_walk_accepted_length_terms(
 
 class OnlineDFlashModel(nn.Module):
     """DFlash online training wrapper with DFlash and D-PACE losses."""
+
+    sdpa_math_only = False
 
     def __init__(
         self,
@@ -745,13 +748,20 @@ class OnlineDFlashModel(nn.Module):
                 draft_kwargs["kernel_options"] = {"BACKEND": "TRITON"}
             else:
                 draft_kwargs["kernel_options"] = {"FORCE_USE_FLEX_ATTENTION": True}
-        output_hidden = self.draft_model(
-            position_ids=full_position_ids,
-            noise_embedding=noise_embedding,
-            target_hidden=hidden_states,
-            attention_mask=dflash_attn_mask,
-            **draft_kwargs,
-        )
+        # Scope the diagnostic backend to Draft attention only.
+        backend_context = nullcontext()
+        if self.sdpa_math_only:
+            from torch.nn.attention import SDPBackend, sdpa_kernel
+
+            backend_context = sdpa_kernel(SDPBackend.MATH)
+        with backend_context:
+            output_hidden = self.draft_model(
+                position_ids=full_position_ids,
+                noise_embedding=noise_embedding,
+                target_hidden=hidden_states,
+                attention_mask=dflash_attn_mask,
+                **draft_kwargs,
+            )
         return anchor_positions, block_keep_mask, output_hidden
 
     def _selector_chunk_terms(
@@ -2495,6 +2505,7 @@ class OnlineDSparkModel(OnlineDFlashModel):
         target_last_hidden_states: Optional[torch.Tensor] = None,
         max_valid_anchors: Optional[int] = None,
         collect_detailed_metrics: bool = True,
+        position_ids: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, object]]:
         """Parallel DSpark training forward pass."""
         if self.attention_backend == "flex_attention" and not FLEX_ATTENTION_AVAILABLE:
@@ -2506,6 +2517,12 @@ class OnlineDSparkModel(OnlineDFlashModel):
             hidden_states=hidden_states,
             loss_mask=loss_mask,
             max_valid_anchors=max_valid_anchors,
+            # Preserve logical token offsets for legacy 1-D DSpark checkpoints.
+            position_ids=(
+                position_ids
+                if getattr(self.draft_model, "use_interleaved_mrope", False)
+                else None
+            ),
         )
 
         (

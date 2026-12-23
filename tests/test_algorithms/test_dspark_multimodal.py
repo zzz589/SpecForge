@@ -57,18 +57,22 @@ class DSparkMultimodalRegistrationTest(unittest.TestCase):
                 "loss_mask",
                 "hidden_states",
                 "target_last_hidden_states",
+                "position_ids",
             },
         )
         self.assertEqual({"hidden_state"}, set(contract.allowed_target_representations))
         self.assertEqual("hidden_state", contract.default_target_representation)
 
-    def test_multimodal_provider_mirrors_the_text_capture_layout(self):
+    def test_multimodal_provider_adds_position_triplets(self):
         providers = self.registry.resolve("dspark").providers
         provider = providers.server_streaming_for("multimodal")
         text = providers.server_streaming_for("text")
         self.assertEqual("dspark", provider.capture_method)
         self.assertEqual("hidden_state", provider.target_representation)
-        self.assertEqual(text.layout, provider.layout)
+        self.assertEqual(
+            text.layout.passthrough + (("position_ids", "position_ids", (3,)),),
+            provider.layout.passthrough,
+        )
         self.assertEqual("hidden_states", provider.layout.aux_feature)
         self.assertEqual(
             "target_last_hidden_states", provider.layout.last_hidden_feature
@@ -181,10 +185,9 @@ class DSparkVlmRequestInputsTest(unittest.TestCase):
 
 @unittest.skipUnless(TORCH_AVAILABLE, "requires torch")
 class DSparkMultimodalCollatorTest(unittest.TestCase):
-    """Multimodal batches are isomorphic to text batches (plain-rope design):
-    the multimodal provider reuses the DSpark collator verbatim."""
+    """Keep target supervision and pad position triplets along tokens."""
 
-    def test_multimodal_collator_pads_all_four_features(self):
+    def test_multimodal_collator_pads_features_and_position_triplets(self):
         short = {
             "input_ids": torch.tensor([[1, 2]]),
             "loss_mask": torch.ones(1, 2, dtype=torch.long),
@@ -198,7 +201,13 @@ class DSparkMultimodalCollatorTest(unittest.TestCase):
             "target_last_hidden_states": torch.ones(1, 3, 3),
         }
         collate = _multimodal_provider(builtin_algorithm_registry()).build_collator()
+        self.assertNotIn("position_ids", collate([short, long]))
+        short["position_ids"] = torch.tensor([[[1, 2, 3], [4, 5, 6]]])
+        long["position_ids"] = torch.arange(9).reshape(1, 3, 3)
         batch = collate([short, long])
+        torch.testing.assert_close(batch["position_ids"][0, :2], short["position_ids"][0])
+        self.assertTrue(torch.all(batch["position_ids"][0, 2] == 0))
+        torch.testing.assert_close(batch["position_ids"][1], long["position_ids"][0])
         self.assertEqual((2, 3), tuple(batch["input_ids"].shape))
         self.assertEqual((2, 3, 4), tuple(batch["hidden_states"].shape))
         self.assertEqual((2, 3, 3), tuple(batch["target_last_hidden_states"].shape))

@@ -937,6 +937,8 @@ class TrainingConfig(StrictConfigModel):
     attention_backend: Literal["eager", "sdpa", "flex_attention", "fa", "usp"] = (
         "flex_attention"
     )
+    #: Force PyTorch math SDPA for reproducibility checks on the training draft.
+    sdpa_math_only: bool = False
     #: Trainer tensor parallelism. The unified runtime currently requires one;
     #: target-model TP belongs to external or managed capture servers.
     tp_size: int = Field(default=1, gt=0)
@@ -1027,6 +1029,10 @@ class TrainingConfig(StrictConfigModel):
                 "(0, training.down_sample_ratio]"
             )
         sp_size = self.sp_ulysses_size * self.sp_ring_size
+        if self.sdpa_math_only and (
+            self.attention_backend != "sdpa" or self.strategy not in {"dflash", "dspark"}
+        ):
+            raise ValueError("sdpa_math_only requires dflash/dspark and attention_backend=sdpa")
         if self.attention_backend == "usp":
             if self.batch_size != 1:
                 raise ValueError(

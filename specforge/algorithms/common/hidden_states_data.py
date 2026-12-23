@@ -180,7 +180,8 @@ def build_collator():
 
 def build_dspark_collator():
     return _padded_collator(
-        ("input_ids", "loss_mask", "hidden_states", "target_last_hidden_states")
+        ("input_ids", "loss_mask", "hidden_states", "target_last_hidden_states"),
+        optional_keys=("position_ids",),
     )
 
 

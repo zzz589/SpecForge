@@ -141,7 +141,7 @@ def algorithm_spec() -> AlgorithmSpec:
             FeatureContract(
                 mode=FeatureMode.STREAMING,
                 modality="multimodal",
-                required_tensors=ready,
+                required_tensors=ready | {"position_ids"},
                 allowed_target_representations={"hidden_state"},
                 default_target_representation="hidden_state",
             ),
@@ -219,6 +219,7 @@ def algorithm_providers() -> AlgorithmProviders:
                     passthrough=(
                         ("input_ids", "input_ids", ()),
                         ("loss_mask", "loss_mask", ()),
+                        ("position_ids", "position_ids", (3,)),
                     ),
                 ),
                 build_collator=build_dspark_collator,

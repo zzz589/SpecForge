@@ -372,6 +372,7 @@ def _build_dflash_family_model(
         "objective_chunk_blocks": cfg.training.objective_chunk_blocks,
     }
     model = model_factory(common).to(device=_device(), dtype=_torch_dtype(cfg))
+    model.sdpa_math_only = getattr(cfg.training, "sdpa_math_only", False)
     return AlgorithmModelParts(
         model=model,
         capture_layers=list(draft_model.target_layer_ids),
