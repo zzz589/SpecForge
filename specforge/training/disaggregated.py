@@ -818,7 +818,13 @@ def _build_online(
     if total_steps is None and cfg.training.max_steps is None:
         total_steps = _read_online_total_steps(cfg, channel_path)
     bundle = build_model_bundle(cfg)
+    pause = (
+        os.environ.get("SPECFORGE_MANAGED_PAUSE_STEP")
+        if os.environ.get("SPECFORGE_MANAGED_LOCAL_CHILD") == "1"
+        else None
+    )
     trainer = build_disagg_online_consumer(
+        pause_at_step=int(pause) if pause else None,
         algorithm=algorithm,
         modality=modality,
         feature_store=store,

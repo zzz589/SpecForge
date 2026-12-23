@@ -708,6 +708,8 @@ class ManagedLocalStackConfig(StrictConfigModel):
     launcher maps them to the accelerator's visibility env var.
     """
 
+    # Restart only the consumer while the supervisor keeps live objects available.
+    restart_at_step: Optional[int] = Field(default=None, gt=0)
     trainer_cuda_visible_devices: List[str] = Field(min_length=1)
     mooncake: ManagedLocalMooncakeConfig = Field(
         default_factory=ManagedLocalMooncakeConfig
@@ -1274,7 +1276,16 @@ class Config(StrictConfigModel):
                 raise ValueError(
                     "managed_local requires the persisted training role to be auto"
                 )
-            if self.training.resume_from is not None:
+            restart = managed_local.restart_at_step
+            if restart is not None:
+                end = self.training.max_steps
+                if end is None or restart >= end or self.training.total_steps != end:
+                    raise ValueError(
+                        "restart_at_step requires restart_at_step < max_steps == total_steps"
+                    )
+                if self.model.draft_checkpoint_path is not None:
+                    raise ValueError("restart_at_step cannot use a weights-only warm start")
+            if self.training.resume_from is not None and restart is None:
                 raise ValueError("managed_local does not support resume")
             minimum_context_length = (
                 self.data.max_length + SGLANG_CAPTURE_CONTEXT_HEADROOM

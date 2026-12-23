@@ -1553,6 +1553,7 @@ def build_disagg_online_consumer(
     dataloader_num_workers: int = 0,
     profiling_options=None,
     async_ack: Optional[bool] = None,
+    pause_at_step: Optional[int] = None,
 ):
     """Consumer (trainer) side of an ONLINE disaggregated run.
 
@@ -1814,6 +1815,12 @@ def build_disagg_online_consumer(
                 "online consumer could not drain rank-local feature removals: "
                 f"{cleanup_error}"
             )
+        if pause_at_step is not None:
+            if _step != pause_at_step:
+                raise RuntimeError(f"expected pause at {pause_at_step}, got {_step}")
+            # The supervisor will restart the consumer. Publishing done here
+            # would release all unconsumed Mooncake objects on the producer.
+            return
         if dp_rank == 0:
             channel.mark_consumer_done()
 
@@ -1881,7 +1888,7 @@ def build_disagg_online_consumer(
             batch_size=batch_size,
             accumulation_steps=accumulation_steps,
             num_epochs=1,
-            max_steps=max_steps,
+            max_steps=pause_at_step or max_steps,
             total_steps=total_steps,
             save_interval=save_interval,
             eval_interval=eval_interval,

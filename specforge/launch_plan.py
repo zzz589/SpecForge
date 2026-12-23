@@ -209,6 +209,8 @@ class LaunchPlan:
     # failure-sentinel publication inside this window before SIGKILL.
     shutdown_grace_s: float = 30.0
 
+    resume_consumer: Optional[CommandSpec] = None
+
     def render(self) -> str:
         payload = {
             "kind": self.kind,
@@ -216,6 +218,8 @@ class LaunchPlan:
             "commands": [command.as_dict() for command in self.commands],
             "worker_env": _redacted_env(self.worker_env),
         }
+        if self.resume_consumer is not None:
+            payload["resume_consumer"] = self.resume_consumer.as_dict()
         if self.kind == "managed_supervisor":
             payload.update(
                 {
@@ -956,6 +960,8 @@ def build_launch_plan(
         )
     managed_child = base_env.get(_MANAGED_CHILD_ENV) == "1"
     if managed_local is not None:
+        if cfg.training.resume_from and (not managed_child or requested_role != "consumer"):
+            raise ValueError("managed_local resume requires a live supervisor consumer")
         if managed_child:
             if requested_role not in ("producer", "consumer"):
                 raise ValueError(
@@ -1028,6 +1034,7 @@ def build_launch_plan(
                 managed_local.trainer_cuda_visible_devices
             )
             consumer_env[_MANAGED_CHILD_ENV] = "1"
+            consumer_env["SPECFORGE_MANAGED_PAUSE_STEP"] = None
 
     _validate_capture_urls(cfg, role=role, base_env=base_env)
     _validate_consumer_database(
@@ -1109,6 +1116,21 @@ def build_launch_plan(
         env=consumer_env,
     )
     if managed_local is not None:
+        resume_consumer = None
+        restart = managed_local.restart_at_step
+        if restart is not None:
+            checkpoint = Path(cfg.output_dir) / f"{cfg.run_id}-step{restart}"
+            if checkpoint.exists():
+                raise ValueError(f"restart checkpoint already exists: {checkpoint}")
+            resume_consumer = CommandSpec(
+                "consumer",
+                (*consumer.argv, f"training.resume_from={checkpoint}"),
+                consumer.env,
+            )
+            consumer = CommandSpec(
+                "consumer", consumer.argv,
+                {**consumer.env, "SPECFORGE_MANAGED_PAUSE_STEP": str(restart)},
+            )
         return LaunchPlan(
             "managed_supervisor",
             "both",
@@ -1116,6 +1138,7 @@ def build_launch_plan(
             services=_managed_local_services(
                 cfg, algorithm=algorithm, shared_env=managed_environment
             ),
+            resume_consumer=resume_consumer,
             managed_root=deployment.control_dir,
             managed_ports=(
                 managed_local.mooncake.rpc_port,
@@ -1495,12 +1518,18 @@ def run_commands(
                 check()
         for command in plan.commands:
             processes.append(_spawn_command(command, popen=popen))
+        resume = plan.resume_consumer
         remaining = set(range(len(processes)))
         first_failure = 0
         while remaining:
             for index in tuple(remaining):
                 status = processes[index].poll()
                 if status is None:
+                    continue
+                if status == 0 and resume is not None and plan.commands[index].label == "consumer":
+                    print("Restarting consumer from durable checkpoint", flush=True)
+                    processes[index] = _spawn_command(resume, popen=popen)
+                    resume = None
                     continue
                 remaining.remove(index)
                 if status != 0 and first_failure == 0:
