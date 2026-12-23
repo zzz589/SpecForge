@@ -1034,7 +1034,12 @@ def build_launch_plan(
                 managed_local.trainer_cuda_visible_devices
             )
             consumer_env[_MANAGED_CHILD_ENV] = "1"
-            consumer_env["SPECFORGE_MANAGED_PAUSE_STEP"] = None
+            # Child CLI workers build their own plan, including torchrun ranks.
+            # Derive the pause again instead of clearing the parent's value.
+            restart = managed_local.restart_at_step
+            consumer_env["SPECFORGE_MANAGED_PAUSE_STEP"] = (
+                str(restart) if restart and not cfg.training.resume_from else None
+            )
 
     _validate_capture_urls(cfg, role=role, base_env=base_env)
     _validate_consumer_database(
@@ -1128,11 +1133,7 @@ def build_launch_plan(
             resume_consumer = CommandSpec(
                 "consumer",
                 (*consumer.argv, *resume_args),
-                consumer.env,
-            )
-            consumer = CommandSpec(
-                "consumer", consumer.argv,
-                {**consumer.env, "SPECFORGE_MANAGED_PAUSE_STEP": str(restart)},
+                {**consumer.env, "SPECFORGE_MANAGED_PAUSE_STEP": None},
             )
         return LaunchPlan(
             "managed_supervisor",
