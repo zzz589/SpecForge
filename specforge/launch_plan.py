@@ -1122,9 +1122,12 @@ def build_launch_plan(
             checkpoint = Path(cfg.output_dir) / f"{cfg.run_id}-step{restart}"
             if checkpoint.exists():
                 raise ValueError(f"restart checkpoint already exists: {checkpoint}")
+            resume_args = [f"training.resume_from={checkpoint}"]
+            if cfg.model.draft_checkpoint_path:
+                resume_args.append("model.draft_checkpoint_path=null")
             resume_consumer = CommandSpec(
                 "consumer",
-                (*consumer.argv, f"training.resume_from={checkpoint}"),
+                (*consumer.argv, *resume_args),
                 consumer.env,
             )
             consumer = CommandSpec(

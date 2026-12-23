@@ -390,6 +390,28 @@ class LaunchPlanTest(unittest.TestCase):
             json.loads(_build_managed(_managed_raw()).render())["managed_rdma_error"]
         )
 
+    def test_managed_planned_restart(self):
+        from specforge.config.schema import apply_overrides
+
+        raw = _managed_raw(protocol="tcp")
+        raw["training"].update(total_steps=100, max_steps=100)
+        raw["model"].update(draft_checkpoint_path="initial", draft_model_config="draft.json")
+        managed = raw["deployment"]["disaggregated"]["managed_local"]
+        managed["restart_at_step"] = 50
+        plan = _build_managed(raw)
+        first = plan.commands[1]
+        resumed = plan.resume_consumer
+        self.assertEqual(first.env["SPECFORGE_MANAGED_PAUSE_STEP"], "50")
+        self.assertIsNone(resumed.env["SPECFORGE_MANAGED_PAUSE_STEP"])
+        self.assertEqual(first.argv, resumed.argv[:-2])
+        cfg = apply_overrides(Config.model_validate(raw), list(resumed.argv[-2:]))
+        self.assertIsNone(cfg.model.draft_checkpoint_path)
+        self.assertTrue(cfg.training.resume_from.endswith("-step50"))
+        self.assertEqual(cfg.training.total_steps, 100)
+        managed["restart_at_step"] = 100
+        with self.assertRaisesRegex(ValueError, "restart_at_step"):
+            Config.model_validate(raw)
+
     def test_managed_explicit_tcp_is_unchanged(self):
         plan = _build_managed(
             _managed_raw(protocol="tcp", rdma_devices="mlx5_0"),

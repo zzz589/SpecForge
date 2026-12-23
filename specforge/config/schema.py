@@ -1283,8 +1283,8 @@ class Config(StrictConfigModel):
                     raise ValueError(
                         "restart_at_step requires restart_at_step < max_steps == total_steps"
                     )
-                if self.model.draft_checkpoint_path is not None:
-                    raise ValueError("restart_at_step cannot use a weights-only warm start")
+                if self.model.draft_checkpoint_path and not self.model.draft_model_config:
+                    raise ValueError("restart_at_step needs a separate draft_model_config")
             if self.training.resume_from is not None and restart is None:
                 raise ValueError("managed_local does not support resume")
             minimum_context_length = (
@@ -1448,6 +1448,9 @@ def apply_overrides(config: Config, overrides: List[str]) -> Config:
                 raise ValueError(
                     f"override {path!r} contains an invalid structured value"
                 ) from exc
+        # A supervised resume can explicitly clear the initial weights source.
+        if path == "model.draft_checkpoint_path" and value == "null":
+            value = None
         node[keys[-1]] = value  # pydantic coerces scalars on re-validation
     return Config.model_validate(raw)
 
