@@ -397,22 +397,17 @@ class OnlineDFlashModel(nn.Module):
         anchor_positions: torch.Tensor,
         seq_len: int,
     ) -> torch.Tensor:
-        """Gather draft-block positions from text or Qwen3-VL context positions."""
+        """Extend each text or Qwen3-VL anchor by the draft block offsets."""
 
         offsets = torch.arange(
             self.block_size, device=anchor_positions.device
         ).view(1, 1, -1)
         bsz, n_blocks = anchor_positions.shape
         if context_position_ids.ndim == 2:
-            gather_indices = (
-                anchor_positions.unsqueeze(-1) + offsets
-            ).clamp(max=seq_len - 1)
-            gathered = torch.gather(
-                context_position_ids.unsqueeze(1).expand(-1, n_blocks, -1),
-                2,
-                gather_indices,
-            )
-            return gathered.reshape(bsz, -1)
+            # A draft block predicts future text. Do not clamp positions at
+            # the recorded sequence end or read positions from batch padding.
+            base = context_position_ids.gather(1, anchor_positions)
+            return (base.unsqueeze(-1) + offsets).reshape(bsz, -1)
         if context_position_ids.ndim == 3 and context_position_ids.shape[0] == 3:
             # Each proposal represents future text, including slots past the
             # recorded response or into batch padding. Match decode positions.

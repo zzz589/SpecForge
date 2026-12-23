@@ -66,6 +66,23 @@ class AlignmentTest(unittest.TestCase):
                 build_vlm_prompt_payloads(str(path),Tokenizer(),SimpleNamespace(image_processor=None),
                                           chat_template="qwen",max_length=100)
 
+    def test_text_block_positions_match_original_past_end(self):
+        model = SimpleNamespace(block_size=16)
+        anchors = torch.tensor([[0, 6], [2, 5]])
+        context = torch.arange(8).expand(2, -1)
+        actual = OnlineDFlashModel._create_position_ids_from_context(
+            model, context, anchors, 8
+        )
+        expected = OnlineDFlashModel._create_position_ids(model, anchors)
+        torch.testing.assert_close(actual, expected)
+
+    def test_text_positions_extend_shifted_anchor_across_padding(self):
+        actual = OnlineDFlashModel._create_position_ids_from_context(
+            SimpleNamespace(block_size=4),
+            torch.tensor([[10, 11, 12, 0, 0]]), torch.tensor([[1]]), 5
+        )
+        torch.testing.assert_close(actual, torch.tensor([[11, 12, 13, 14]]))
+
     def test_mrope_tail_is_independent_of_padding(self):
         ctx=torch.tensor([[[20,21,22]],[[18,19,20]],[[19,20,21]]])
         anchors=torch.tensor([[1]])

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DFLASH2_ROOT=/HOME/nsccgz_zgchen/nsccgz_zgchen_8/HDD_POOL/xj
-DFLASH2_REPO="$DFLASH2_ROOT/src/SpecForge-pr785-dflash2-vl-mrope"
+DFLASH2_REPO="$(cd -P -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/.." && pwd -P)"
+DFLASH2_ROOT="$(cd -P -- "$DFLASH2_REPO/../.." && pwd -P)"
 DFLASH2_ENV="$DFLASH2_ROOT/envs/specforge785-dflash2-vl"
 DFLASH2_EXP="$DFLASH2_ROOT/experiments/qwen3-vl-4b-dflash2-mrope-textvqa100-4gpu-20261108"
 
