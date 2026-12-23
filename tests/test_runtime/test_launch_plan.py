@@ -412,6 +412,30 @@ class LaunchPlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "restart_at_step"):
             Config.model_validate(raw)
 
+    def test_managed_restart_reaches_worker_plan(self):
+        from specforge.config.schema import apply_overrides
+
+        with tempfile.TemporaryDirectory() as root:
+            control = os.path.join(root, "attempt")
+            raw = _managed_raw(control, protocol="tcp")
+            raw["training"].update(total_steps=100, max_steps=100)
+            raw["deployment"]["disaggregated"]["managed_local"]["restart_at_step"] = 50
+            parent = _build_managed(raw)
+            os.makedirs(os.path.join(control, "logs"))
+            for cmd, pause in [(parent.commands[1], "50"), (parent.resume_consumer, None)]:
+                cfg = Config.model_validate(raw)
+                if pause is None:
+                    with open(cmd.env["DISAGG_DB"], "xb"):
+                        pass
+                    cfg = apply_overrides(cfg, [cmd.argv[-1]])
+                env = dict(cmd.env, RANK="0", LOCAL_RANK="0", WORLD_SIZE="2",
+                           MASTER_ADDR="127.0.0.1", MASTER_PORT="29500")
+                child = build_launch_plan(
+                    cfg, config_path="run.yaml", requested_role="consumer", env=env
+                )
+                self.assertEqual(child.kind, "worker")
+                self.assertEqual(child.worker_env["SPECFORGE_MANAGED_PAUSE_STEP"], pause)
+
     def test_managed_explicit_tcp_is_unchanged(self):
         plan = _build_managed(
             _managed_raw(protocol="tcp", rdma_devices="mlx5_0"),
