@@ -390,6 +390,22 @@ class LaunchPlanTest(unittest.TestCase):
             json.loads(_build_managed(_managed_raw()).render())["managed_rdma_error"]
         )
 
+    def test_managed_single_gpu_requires_explicit_budget(self):
+        raw = _managed_config("test-control", nproc=1).model_dump()
+        managed = raw["deployment"]["disaggregated"]["managed_local"]
+        managed["capture_servers"][0].update(tp_size=1, cuda_visible_devices=["4"])
+        managed["mooncake"]["protocol"] = "tcp"
+        with self.assertRaisesRegex(ValueError, "disjoint"):
+            Config.model_validate(raw)
+        managed["colocate_single_gpu"] = True
+        with self.assertRaisesRegex(ValueError, "mem_fraction_static"):
+            Config.model_validate(raw)
+        managed["capture_servers"][0]["mem_fraction_static"] = 0.3
+        Config.model_validate(raw)
+        managed["capture_servers"][0]["mem_fraction_static"] = 0.7
+        with self.assertRaisesRegex(ValueError, "mem_fraction_static"):
+            Config.model_validate(raw)
+
     def test_managed_planned_restart(self):
         from specforge.config.schema import apply_overrides
 

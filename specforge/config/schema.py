@@ -710,6 +710,8 @@ class ManagedLocalStackConfig(StrictConfigModel):
 
     # Restart only the consumer while the supervisor keeps live objects available.
     restart_at_step: Optional[int] = Field(default=None, gt=0)
+    # Single-device smoke tests only. The operator budgets both models.
+    colocate_single_gpu: bool = False
     trainer_cuda_visible_devices: List[str] = Field(min_length=1)
     mooncake: ManagedLocalMooncakeConfig = Field(
         default_factory=ManagedLocalMooncakeConfig
@@ -760,7 +762,20 @@ class ManagedLocalStackConfig(StrictConfigModel):
         overlap_devices = set(server_devices).intersection(
             self.trainer_cuda_visible_devices
         )
-        if overlap_devices:
+        if self.colocate_single_gpu:
+            if (
+                len(server_devices) != 1
+                or self.trainer_cuda_visible_devices != server_devices
+                or self.capture_servers[0].tp_size != 1
+                or self.mooncake.protocol != "tcp"
+                or self.capture_servers[0].mem_fraction_static is None
+                or self.capture_servers[0].mem_fraction_static > 0.5
+            ):
+                raise ValueError(
+                    "colocate_single_gpu requires one shared device, TP=1, "
+                    "TCP, and explicit capture mem_fraction_static <= 0.5"
+                )
+        elif overlap_devices:
             raise ValueError(
                 "managed_local capture and trainer CUDA devices must be disjoint: "
                 f"{sorted(overlap_devices)}"
